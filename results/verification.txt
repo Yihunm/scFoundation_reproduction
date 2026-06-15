@@ -1,0 +1,20 @@
+scFoundation reproduction verification
+Date: 2026-06-15
+
+Official annotation metrics:
+- Pancreas: n=427, accuracy=0.9836065574, macro-F1=0.9341822473
+- PBMC: n=6595, accuracy=0.8295678544, macro-F1=0.7419691667
+- The PBMC values round to the author's notebook values: 0.83 accuracy and 0.74 macro-F1.
+
+Official raw data:
+- Pancreas: 2,133 cells, 19,264 genes, 13 classes
+- PBMC: 65,943 cells, 19,264 genes, 11 classes
+- Figshare archive MD5: b1458d7d08a88481751741826eecc4f5
+
+Official checkpoint:
+- File size: 1,432,587,886 bytes
+- SHA256: 9f40bf324d3d0084c4b288d06f5af4fddd12206e2a3f022551d12e89e33a0ea9
+- Keys: gene, cell, rde
+- Cell model parameters: 119,252,285
+- CPU real-cell smoke output: shape (1, 3072)
+- Official get_embedding.py CPU demo: 10 real Pancreas cells, output shape (10, 3072)

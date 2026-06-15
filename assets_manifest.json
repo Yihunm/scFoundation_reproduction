@@ -1,0 +1,16 @@
+{
+  "official_repository": {
+    "url": "https://github.com/biomap-research/scFoundation",
+    "commit": "397631c495eddf9ad6644fc00c6ea8139e651245"
+  },
+  "cell_type_rawdata.zip": {
+    "url": "https://ndownloader.figshare.com/files/44477936",
+    "bytes": 131774134,
+    "md5": "b1458d7d08a88481751741826eecc4f5"
+  },
+  "models.ckpt": {
+    "url": "https://hopebio2020.sharepoint.com/:f:/s/PublicSharedfiles/IgBlEJ72TBE5Q76AmgXbgjXiAR69fzcrgzqgUYdSThPLrqk",
+    "bytes": 1432587886,
+    "sha256": "9f40bf324d3d0084c4b288d06f5af4fddd12206e2a3f022551d12e89e33a0ea9"
+  }
+}
