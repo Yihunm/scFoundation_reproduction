@@ -1,3 +1,10 @@
+"""Download, verify, and safely unpack official scFoundation assets.
+
+This module centralizes the URLs, expected sizes, and checksums used by the
+reproduction scripts so that data provenance is visible in code, not hidden in
+one-off shell commands.
+"""
+
 from __future__ import annotations
 
 import hashlib
@@ -10,6 +17,8 @@ from pathlib import Path
 
 @dataclass(frozen=True)
 class Asset:
+    """Metadata needed to acquire one reproducible external file."""
+
     filename: str
     url: str
     expected_size: int
@@ -37,6 +46,8 @@ class Asset:
 
 
 def md5sum(path: Path, chunk_size: int = 1024 * 1024) -> str:
+    """Compute a file MD5 without loading large archives into memory."""
+
     digest = hashlib.md5()
     with path.open("rb") as handle:
         for chunk in iter(lambda: handle.read(chunk_size), b""):
@@ -45,6 +56,8 @@ def md5sum(path: Path, chunk_size: int = 1024 * 1024) -> str:
 
 
 def verify_asset(path: Path, asset: Asset) -> None:
+    """Fail fast when a downloaded file is incomplete or corrupted."""
+
     if path.stat().st_size != asset.expected_size:
         raise ValueError(
             f"{path.name} has {path.stat().st_size} bytes; "
@@ -55,17 +68,22 @@ def verify_asset(path: Path, asset: Asset) -> None:
 
 
 def download(asset: Asset, destination: Path) -> Path:
+    """Download one asset and verify it before exposing it as complete."""
+
     destination.mkdir(parents=True, exist_ok=True)
     target = destination / asset.filename
     if target.exists():
+        # Existing files are trusted only after the same verification path.
         verify_asset(target, asset)
         return target
 
+    # Write to a temporary suffix first so interrupted downloads are obvious.
     partial = target.with_suffix(target.suffix + ".part")
     request = urllib.request.Request(
         asset.url, headers={"User-Agent": "scFoundation-reproduction/0.1"}
     )
     with urllib.request.urlopen(request) as response, partial.open("wb") as output:
+        # Stream in chunks; the raw data and model checkpoint are large.
         shutil.copyfileobj(response, output, length=1024 * 1024)
     partial.replace(target)
     verify_asset(target, asset)
@@ -73,11 +91,14 @@ def download(asset: Asset, destination: Path) -> Path:
 
 
 def safe_extract_zip(archive: Path, destination: Path) -> None:
+    """Extract a ZIP archive while blocking path traversal entries."""
+
     destination.mkdir(parents=True, exist_ok=True)
     root = destination.resolve()
     with zipfile.ZipFile(archive) as handle:
         for member in handle.infolist():
             target = (destination / member.filename).resolve()
             if root != target and root not in target.parents:
+                # Prevent archives from writing outside the requested folder.
                 raise ValueError(f"Unsafe ZIP member: {member.filename}")
         handle.extractall(destination)

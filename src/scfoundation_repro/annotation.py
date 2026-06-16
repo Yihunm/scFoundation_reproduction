@@ -1,3 +1,10 @@
+"""Reproduce the official scFoundation cell-type annotation metrics.
+
+The author-provided annotation artifacts store model outputs in pickle streams.
+This module reads those artifacts, aligns them with the official test labels,
+computes the same metrics shown in the notebook, and writes plots/reports.
+"""
+
 from __future__ import annotations
 
 import json
@@ -17,11 +24,14 @@ from sklearn.metrics import (
 
 
 def load_pickle_records(path: Path) -> tuple[np.ndarray, np.ndarray]:
+    """Read a pickle stream containing one or more prediction batches."""
+
     embeddings: list[np.ndarray] = []
     labels: list[np.ndarray] = []
     with path.open("rb") as handle:
         while True:
             try:
+                # The official files concatenate several pickle objects.
                 record = pickle.load(handle)
             except EOFError:
                 break
@@ -29,6 +39,7 @@ def load_pickle_records(path: Path) -> tuple[np.ndarray, np.ndarray]:
             labels.append(np.asarray(record["label"]))
     if not embeddings:
         raise ValueError(f"No records found in {path}")
+    # Join mini-batches into the full prediction matrix and label vector.
     scores = np.vstack(embeddings)
     targets = np.concatenate(labels)
     if scores.shape[0] != targets.shape[0]:
@@ -39,6 +50,8 @@ def load_pickle_records(path: Path) -> tuple[np.ndarray, np.ndarray]:
 def compute_metrics(
     labels: np.ndarray, predictions: np.ndarray, class_names: np.ndarray
 ) -> dict:
+    """Compute summary and per-class classification metrics."""
+
     if labels.shape != predictions.shape:
         raise ValueError("Label and prediction shapes differ")
     report = classification_report(
@@ -63,11 +76,19 @@ def align_prediction_records(
     embedded_labels: np.ndarray,
     official_labels: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray]:
+    """Match streamed prediction records to the official test split.
+
+    The Pancreas pickle contains more than the test split. The official notebook
+    keeps the trailing records with the same length as the test labels, so the
+    reproduction follows that behavior explicitly.
+    """
+
     if scores.shape[0] != embedded_labels.shape[0]:
         raise ValueError("Prediction and embedded-label lengths differ")
     if embedded_labels.shape[0] < official_labels.shape[0]:
         raise ValueError("Prediction records are shorter than the official test labels")
     test_size = official_labels.shape[0]
+    # The official notebook slices from the end before comparing labels.
     aligned_scores = scores[-test_size:]
     aligned_labels = embedded_labels[-test_size:]
     if not np.array_equal(aligned_labels, official_labels):
@@ -82,6 +103,8 @@ def reproduce_dataset(
     output_dir: Path,
     dataset_name: str,
 ) -> dict:
+    """Run the full metric and visualization pipeline for one dataset."""
+
     scores, embedded_labels = load_pickle_records(prediction_path)
     official_labels = np.load(label_path)
     class_names = np.load(class_name_path, allow_pickle=True)
@@ -95,12 +118,14 @@ def reproduce_dataset(
     if predictions.max(initial=0) >= len(class_names):
         raise ValueError(f"{dataset_name}: prediction class index is out of range")
 
+    # Store machine-readable metrics for the report and regression checks.
     metrics = compute_metrics(official_labels, predictions, class_names)
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / "metrics.json").write_text(
         json.dumps(metrics, indent=2, ensure_ascii=False), encoding="utf-8"
     )
 
+    # Store the sklearn text report because it is easy to paste into a paper.
     report = classification_report(
         official_labels,
         predictions,
@@ -113,6 +138,7 @@ def reproduce_dataset(
         {"true": class_names[official_labels], "predicted": class_names[predictions]}
     ).to_csv(output_dir / "predictions.csv", index=False)
 
+    # Confusion matrices are the main visual evidence for annotation quality.
     matrix = confusion_matrix(
         official_labels, predictions, labels=np.arange(len(class_names))
     )

@@ -1,3 +1,5 @@
+"""Tests for downloading, checksums, and safe archive extraction."""
+
 import hashlib
 from pathlib import Path
 
@@ -5,6 +7,8 @@ from scfoundation_repro.assets import Asset, md5sum, safe_extract_zip
 
 
 def test_asset_manifest_has_official_annotation_raw_data():
+    """The Figshare raw-data manifest must remain pinned to official metadata."""
+
     asset = Asset.cell_type_rawdata()
     assert asset.filename == "cell_type_rawdata.zip"
     assert asset.expected_size == 131_774_134
@@ -13,12 +17,16 @@ def test_asset_manifest_has_official_annotation_raw_data():
 
 
 def test_md5sum_reads_file_in_binary_chunks(tmp_path: Path):
+    """Checksum calculation should work on binary files."""
+
     path = tmp_path / "sample.bin"
     path.write_bytes(b"scFoundation")
     assert md5sum(path) == hashlib.md5(b"scFoundation").hexdigest()
 
 
 def test_safe_extract_zip_rejects_parent_traversal(tmp_path: Path):
+    """Malicious ZIP members must not escape the extraction directory."""
+
     import zipfile
 
     archive = tmp_path / "bad.zip"

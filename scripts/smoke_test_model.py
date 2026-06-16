@@ -1,3 +1,10 @@
+"""Verify that the official pretrained checkpoint can run on a real cell.
+
+This is intentionally smaller than the full embedding pipeline: it loads the
+cell encoder on CPU, selects one real Pancreas cell, and confirms that a 3072-D
+cell embedding is produced.
+"""
+
 from __future__ import annotations
 
 import json
@@ -18,6 +25,8 @@ from load import gatherData, load_model_frommmf  # noqa: E402
 
 
 def main() -> None:
+    """Load the official checkpoint and run one CPU forward pass."""
+
     checkpoint = ROOT / "weights" / "models.ckpt"
     test_files = sorted(
         (ROOT / "data" / "raw" / "cell_type_rawdata").rglob(
@@ -28,12 +37,14 @@ def main() -> None:
         raise FileNotFoundError("Pancreas test counts were not found")
     counts = np.load(test_files[0], mmap_mode="r")
     sample_limit = min(100, counts.shape[0])
+    # Pick a relatively sparse real cell so CPU inference stays lightweight.
     cell_index = int(
         np.count_nonzero(counts[:sample_limit], axis=1).argmin()
     )
     prepared = prepare_single_cell(counts[cell_index])
 
     started = time.time()
+    # The patched official loader accepts device="cpu" as well as CUDA.
     model, config = load_model_frommmf(
         str(checkpoint), key="cell", device="cpu"
     )
@@ -43,6 +54,7 @@ def main() -> None:
     with torch.no_grad():
         values = torch.from_numpy(prepared).unsqueeze(0)
         value_labels = values > 0
+        # scFoundation encodes only nonzero values plus the two resolution tokens.
         encoded_values, padding = gatherData(
             values, value_labels, config["pad_token_id"]
         )
@@ -54,9 +66,11 @@ def main() -> None:
             torch.unsqueeze(encoded_values, 2).float(), output_weight=0
         )
         tokens += model.pos_emb(position_ids)
+        # The encoder returns gene/context embeddings for all selected tokens.
         gene_embedding = model.encoder(tokens, padding)
         pooled = torch.cat(
             [
+                # Match the official "pool_type=all" cell embedding construction.
                 gene_embedding[:, -1, :],
                 gene_embedding[:, -2, :],
                 torch.max(gene_embedding[:, :-2, :], dim=1).values,

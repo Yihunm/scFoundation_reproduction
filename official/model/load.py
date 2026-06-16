@@ -1,4 +1,10 @@
 # Copyright 2023 BioMap (Beijing) Intelligence Technology Limited
+"""Official scFoundation model-loading utilities, patched for CPU/CUDA use.
+
+The original file reconstructs the model architecture from the checkpoint and
+loads the pretrained weights. This reproduction keeps that logic but routes the
+model to the requested device instead of always calling CUDA.
+"""
 
 import torch
 import sys 
@@ -27,6 +33,8 @@ def seed_all(seed, cuda_deterministic=False):
         torch.backends.cudnn.benchmark = True
 
 def gatherDatanopad(data, labels, pad_token_id):
+    """Gather nonzero tokens without adding extra fake padding columns."""
+
     max_num = labels.sum(1)
     none_labels = ~labels
     labels = labels.float()
@@ -45,10 +53,13 @@ def gatherDatanopad(data, labels, pad_token_id):
     return new_data, padding_labels
 
 def gatherData(data, labels, pad_token_id):
+    """Select expressed genes and pad each cell to a shared sequence length."""
+
     value_nums = labels.sum(1)
     max_num = max(value_nums)
 
 
+    # Add fake pad columns so top-k selection can return equal-length rows.
     fake_data = torch.full((data.shape[0], max_num), pad_token_id,
                            device=data.device)
     data = torch.hstack([data, fake_data])
@@ -64,6 +75,7 @@ def gatherData(data, labels, pad_token_id):
 
     labels = torch.hstack([labels, fake_label])
 
+    # topk keeps original gene order while prioritizing selected labels.
     fake_label_gene_idx = labels.topk(max_num).indices
 
     new_data = torch.gather(data, 1, fake_label_gene_idx)
@@ -74,6 +86,8 @@ def gatherData(data, labels, pad_token_id):
 
 
 def convertconfig(ckpt, device):
+    """Convert the MMF-style checkpoint block into local model config."""
+
     newconfig = {}
     newconfig['config']={}
     model_type = ckpt['config']['model']
@@ -90,6 +104,7 @@ def convertconfig(ckpt, device):
     import collections
     d = collections.OrderedDict()
     for key, val in ckpt['state_dict'].items():
+        # Remove the "model." prefix used in the saved checkpoint keys.
         d[str(key).split('model.')[1]]=val
         
     newconfig['config']['model_type']=model_type
@@ -99,6 +114,8 @@ def convertconfig(ckpt, device):
     return newconfig
 
 def load_model(best_ckpt_path, device):
+    """Load a non-MMF checkpoint and place the model on the requested device."""
+
     model_data = torch.load(best_ckpt_path,map_location=device)
     if not model_data.__contains__('config'):
         print('***** No config *****')
@@ -119,13 +136,19 @@ def load_model(best_ckpt_path, device):
     model = select_model(config)
     model_state_dict = model_data['model_state_dict']    
     model.load_state_dict(model_state_dict)
+    # Reproduction patch: use .to(device), not a CUDA-only call.
     return model.to(device),config
 
 def load_model_frommmf(best_ckpt_path, key='gene', device=None):
+    """Load one of the official MMF checkpoint branches: gene, cell, or rde."""
+
     if device is None:
+        # Preserve CUDA behavior when available, otherwise fall back to CPU.
         device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     else:
         device = torch.device(device)
+    # weights_only=False is required because the official checkpoint stores
+    # nested config dictionaries in addition to tensors.
     model_data = torch.load(
         best_ckpt_path, map_location=device, weights_only=False
     )
@@ -150,6 +173,7 @@ def load_model_frommmf(best_ckpt_path, key='gene', device=None):
     model = select_model(config)
     model_state_dict = model_data['model_state_dict']    
     model.load_state_dict(model_state_dict)
+    # Reproduction patch: support CPU-only machines used for coursework.
     return model.to(device),config
 
 def main_gene_selection(X_df, gene_list):
@@ -185,10 +209,13 @@ def save_AUCs(AUCs, filename):
         f.write('\t'.join(map(str, AUCs)) + '\n')
 
 def getEncoerDecoderData(data, data_raw, config):
+    """Build encoder/decoder tensors for gene-level scFoundation outputs."""
+
     decoder_data = data.clone().detach()
     decoder_data_padding = torch.full_like(data, False, dtype=torch.bool).to(data.device)
 
     encoder_data_labels = data_raw > 0
+    # Encoder only receives expressed genes; decoder keeps the full gene axis.
     encoder_data, encoder_data_padding = gatherData(decoder_data, encoder_data_labels,
                                                     config['pad_token_id'])
     new_data_raw = data_raw

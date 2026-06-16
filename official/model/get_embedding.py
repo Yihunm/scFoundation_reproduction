@@ -1,4 +1,10 @@
 # Copyright 2023 BioMap (Beijing) Intelligence Technology Limited
+"""Official scFoundation embedding inference script, patched for CPU/CUDA.
+
+This command loads raw expression data, prepares the RDA resolution tokens,
+loads the official checkpoint branch, and writes cell/gene embeddings. The
+reproduction patch adds --device and --model_path support for local CPU tests.
+"""
 
 import argparse
 import random,os
@@ -26,6 +32,7 @@ parser.add_argument('--demo', action='store_true', default=False, help='if demo,
 parser.add_argument('--version',  type=str, default='ce', help='only valid for output_type=cell. For read depth enhancemnet, version=rde For others, version=ce')
 parser.add_argument('--model_path',  type=str, default='None', help='pre-trained model path')
 parser.add_argument('--ckpt_name',  type=str, default='01B-resolution', help='checkpoint name')
+# Reproduction patch: allow explicit CPU inference when no NVIDIA GPU exists.
 parser.add_argument('--device', type=str, default='auto', choices=['auto', 'cpu', 'cuda'], help='inference device')
 
 
@@ -61,7 +68,7 @@ gene_list_df = pd.read_csv('./OS_scRNA_gene_index.19264.tsv', header=0, delimite
 gene_list = list(gene_list_df['gene_name'])
 
 def main():
-    #Set random seed
+    # Set random seed so repeated embedding runs are comparable.
     random.seed(0)
     np.random.seed(0)  # numpy random generator
 
@@ -72,13 +79,14 @@ def main():
     torch.backends.cudnn.deterministic = True
     torch.backends.cudnn.benchmark = False
     
+    # Reproduction patch: resolve the runtime device once and pass it through.
     if args.device == 'auto':
         device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     elif args.device == 'cuda' and not torch.cuda.is_available():
         raise RuntimeError('CUDA was requested but is not available')
     else:
         device = torch.device(args.device)
-    #Load data
+    # Load data from the formats supported by the official examples.
     if args.data_path[-3:]=='npz':
         gexpr_feature = scipy.sparse.load_npz(args.data_path)
         gexpr_feature = pd.DataFrame(gexpr_feature.toarray())
@@ -102,24 +110,28 @@ def main():
     
     if gexpr_feature.shape[1]<19264:
         print('covert gene feature into 19264')
+        # Align custom data to the official 19,264-gene list by zero filling.
         gexpr_feature, to_fill_columns,var = main_gene_selection(gexpr_feature,gene_list)
         assert gexpr_feature.shape[1]>=19264
     
     if (args.pre_normalized == 'F') and (args.input_type == 'bulk'):
+        # Bulk data use Scanpy total-count normalization before log1p.
         adata = sc.AnnData(gexpr_feature)
         sc.pp.normalize_total(adata)
         sc.pp.log1p(adata)
         gexpr_feature = pd.DataFrame(adata.X,index=adata.obs_names,columns=adata.var_names)
 
     if args.demo:
+        # Demo mode keeps CPU smoke tests quick and reproducible.
         gexpr_feature = gexpr_feature.iloc[:10,:]
     print(gexpr_feature.shape)
 
-    #Load model
+    # Load the requested checkpoint branch: ce/rde for cells, gene for genes.
     if args.version == 'noversion':
         ckpt_path = args.model_path
         key=None
     else:
+        # Reproduction patch: honor --model_path instead of hard-coding ./models.
         ckpt_path = (
             args.model_path if args.model_path != 'None' else './models/models.ckpt'
         )
@@ -148,11 +160,12 @@ def main():
     strname = os.path.join(args.save_path, args.task_name +'_'+ args.ckpt_name +"_"+ args.input_type + '_' + args.output_type + '_embedding_' + args.tgthighres + '_resolution.npy')
     print('save at {}'.format(strname))
     
-    #Inference
+    # Inference loops over cells because full gene-context outputs can be large.
     for i in tqdm(range(gexpr_feature.shape[0])):
         with torch.no_grad():
             #Bulk
             if args.input_type == 'bulk':
+                # Bulk mode appends total-count tokens directly from the profile.
                 if args.pre_normalized == 'T':
                     totalcount = gexpr_feature.iloc[i,:].sum()
                 elif args.pre_normalized == 'F':
@@ -165,7 +178,7 @@ def main():
             
             #Single cell
             elif args.input_type == 'singlecell':
-                # pre-Normalization
+                # Single-cell mode mirrors the paper: normalize to 1e4 and log1p.
                 if args.pre_normalized == 'F':
                     tmpdata = (np.log1p(gexpr_feature.iloc[i,:]/(gexpr_feature.iloc[i,:].sum())*1e4)).tolist()
                 elif args.pre_normalized == 'T':
@@ -180,7 +193,7 @@ def main():
                 else:
                     totalcount = gexpr_feature.iloc[i,:].sum()
 
-                # select resolution
+                # Select the target resolution token T for read-depth awareness.
                 if args.tgthighres[0] == 'f':
                     pretrain_gene_x = torch.tensor(tmpdata+[np.log10(totalcount*float(args.tgthighres[1:])),np.log10(totalcount)]).unsqueeze(0).to(device)
                 elif args.tgthighres[0] == 'a':
@@ -192,9 +205,10 @@ def main():
                 data_gene_ids = torch.arange(19266, device=pretrain_gene_x.device).repeat(pretrain_gene_x.shape[0], 1)
 
             value_labels = pretrain_gene_x > 0
+            # Gather expressed genes plus the two appended resolution tokens.
             x, x_padding = gatherData(pretrain_gene_x, value_labels, pretrainconfig['pad_token_id'])
 
-            #Cell embedding
+            # Cell embedding path: encode selected tokens and pool to one vector.
             if args.output_type=='cell':
                 position_gene_ids, _ = gatherData(data_gene_ids, value_labels, pretrainconfig['pad_token_id'])
                 x = pretrainmodel.token_emb(torch.unsqueeze(x, 2).float(), output_weight = 0)
@@ -202,6 +216,7 @@ def main():
                 x += position_emb
                 geneemb = pretrainmodel.encoder(x,x_padding)
 
+                # pool_type=all concatenates two special tokens, max, and mean.
                 geneemb1 = geneemb[:,-1,:]
                 geneemb2 = geneemb[:,-2,:]
                 geneemb3, _ = torch.max(geneemb[:,:-2,:], dim=1)
@@ -214,7 +229,7 @@ def main():
                     raise ValueError('pool_type must be all or max')
                 geneexpemb.append(geneembmerge.detach().cpu().numpy())
 
-            #Gene embedding
+            # Gene embedding path keeps per-gene context vectors for each cell.
             elif args.output_type=='gene':
                 pretrainmodel.to_final = None
                 encoder_data, encoder_position_gene_ids, encoder_data_padding, encoder_labels, decoder_data, decoder_data_padding, new_data_raw, data_mask_labels, decoder_position_gene_ids = getEncoerDecoderData(pretrain_gene_x.float(),pretrain_gene_x.float(),pretrainconfig)
@@ -230,7 +245,7 @@ def main():
                 out = out[:,:19264,:].contiguous()
                 geneexpemb.append(out.detach().cpu().numpy())
 
-            #Gene batch embedding
+            # Batch gene embedding is used by GEARS-style perturbation tasks.
             elif args.output_type=='gene_batch':
                 batchcontainer.append(pretrain_gene_x.float())
                 if len(batchcontainer)==gexpr_feature.shape[0]:
@@ -249,7 +264,7 @@ def main():
                             decoder_data_padding_labels=decoder_data_padding,
                             )
                 geneexpemb = out[:,:19264,:].contiguous().detach().cpu().numpy()
-            #Gene_expression
+            # Gene expression mode returns decoder expression predictions.
             elif args.output_type=='gene_expression':
                 encoder_data, encoder_position_gene_ids, encoder_data_padding, encoder_labels, decoder_data, decoder_data_padding, new_data_raw, data_mask_labels, decoder_position_gene_ids = getEncoerDecoderData(pretrain_gene_x.float(),pretrain_gene_x.float(),pretrainconfig)
                 out = pretrainmodel.forward(x=encoder_data, padding_label=encoder_data_padding,
