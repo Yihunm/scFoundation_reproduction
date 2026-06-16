@@ -1,8 +1,7 @@
-"""Download, verify, and safely unpack official scFoundation assets.
+"""下载、校验并安全解压 scFoundation 官方资源。
 
-This module centralizes the URLs, expected sizes, and checksums used by the
-reproduction scripts so that data provenance is visible in code, not hidden in
-one-off shell commands.
+这个模块集中保存复现脚本用到的下载地址、预期文件大小和校验值，
+让数据来源写在代码里，而不是散落在一次性的命令中。
 """
 
 from __future__ import annotations
@@ -17,7 +16,7 @@ from pathlib import Path
 
 @dataclass(frozen=True)
 class Asset:
-    """Metadata needed to acquire one reproducible external file."""
+    """描述一个可复现下载文件所需的元信息。"""
 
     filename: str
     url: str
@@ -46,7 +45,7 @@ class Asset:
 
 
 def md5sum(path: Path, chunk_size: int = 1024 * 1024) -> str:
-    """Compute a file MD5 without loading large archives into memory."""
+    """分块计算文件 MD5，避免一次性读入大文件。"""
 
     digest = hashlib.md5()
     with path.open("rb") as handle:
@@ -56,7 +55,7 @@ def md5sum(path: Path, chunk_size: int = 1024 * 1024) -> str:
 
 
 def verify_asset(path: Path, asset: Asset) -> None:
-    """Fail fast when a downloaded file is incomplete or corrupted."""
+    """在文件不完整或校验失败时立即报错。"""
 
     if path.stat().st_size != asset.expected_size:
         raise ValueError(
@@ -68,22 +67,22 @@ def verify_asset(path: Path, asset: Asset) -> None:
 
 
 def download(asset: Asset, destination: Path) -> Path:
-    """Download one asset and verify it before exposing it as complete."""
+    """下载一个资源，并在通过校验后才认为它可用。"""
 
     destination.mkdir(parents=True, exist_ok=True)
     target = destination / asset.filename
     if target.exists():
-        # Existing files are trusted only after the same verification path.
+        # 已存在的文件也必须走同一套校验流程，不能直接信任。
         verify_asset(target, asset)
         return target
 
-    # Write to a temporary suffix first so interrupted downloads are obvious.
+    # 先写入临时后缀，这样中断下载不会伪装成完整文件。
     partial = target.with_suffix(target.suffix + ".part")
     request = urllib.request.Request(
         asset.url, headers={"User-Agent": "scFoundation-reproduction/0.1"}
     )
     with urllib.request.urlopen(request) as response, partial.open("wb") as output:
-        # Stream in chunks; the raw data and model checkpoint are large.
+        # 原始数据和模型权重都较大，因此采用流式复制。
         shutil.copyfileobj(response, output, length=1024 * 1024)
     partial.replace(target)
     verify_asset(target, asset)
@@ -91,7 +90,7 @@ def download(asset: Asset, destination: Path) -> Path:
 
 
 def safe_extract_zip(archive: Path, destination: Path) -> None:
-    """Extract a ZIP archive while blocking path traversal entries."""
+    """解压 ZIP 文件，同时阻止路径穿越条目写到目标目录之外。"""
 
     destination.mkdir(parents=True, exist_ok=True)
     root = destination.resolve()
@@ -99,6 +98,6 @@ def safe_extract_zip(archive: Path, destination: Path) -> None:
         for member in handle.infolist():
             target = (destination / member.filename).resolve()
             if root != target and root not in target.parents:
-                # Prevent archives from writing outside the requested folder.
+                # 防止恶意压缩包把文件写到指定目录之外。
                 raise ValueError(f"Unsafe ZIP member: {member.filename}")
         handle.extractall(destination)

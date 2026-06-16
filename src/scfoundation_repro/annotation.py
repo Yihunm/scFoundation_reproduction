@@ -1,8 +1,7 @@
-"""Reproduce the official scFoundation cell-type annotation metrics.
+"""复现 scFoundation 官方细胞类型注释指标。
 
-The author-provided annotation artifacts store model outputs in pickle streams.
-This module reads those artifacts, aligns them with the official test labels,
-computes the same metrics shown in the notebook, and writes plots/reports.
+作者提供的注释实验结果以 pickle 流保存模型输出。这个模块负责读取这些结果，
+与官方测试标签对齐，计算 notebook 中展示的指标，并写出图表和报告。
 """
 
 from __future__ import annotations
@@ -24,14 +23,14 @@ from sklearn.metrics import (
 
 
 def load_pickle_records(path: Path) -> tuple[np.ndarray, np.ndarray]:
-    """Read a pickle stream containing one or more prediction batches."""
+    """读取包含一个或多个预测批次的 pickle 流。"""
 
     embeddings: list[np.ndarray] = []
     labels: list[np.ndarray] = []
     with path.open("rb") as handle:
         while True:
             try:
-                # The official files concatenate several pickle objects.
+                # 官方文件里连续写入了多个 pickle 对象。
                 record = pickle.load(handle)
             except EOFError:
                 break
@@ -39,7 +38,7 @@ def load_pickle_records(path: Path) -> tuple[np.ndarray, np.ndarray]:
             labels.append(np.asarray(record["label"]))
     if not embeddings:
         raise ValueError(f"No records found in {path}")
-    # Join mini-batches into the full prediction matrix and label vector.
+    # 将多个小批次拼接成完整的预测矩阵和标签向量。
     scores = np.vstack(embeddings)
     targets = np.concatenate(labels)
     if scores.shape[0] != targets.shape[0]:
@@ -50,7 +49,7 @@ def load_pickle_records(path: Path) -> tuple[np.ndarray, np.ndarray]:
 def compute_metrics(
     labels: np.ndarray, predictions: np.ndarray, class_names: np.ndarray
 ) -> dict:
-    """Compute summary and per-class classification metrics."""
+    """计算整体指标和逐类别分类指标。"""
 
     if labels.shape != predictions.shape:
         raise ValueError("Label and prediction shapes differ")
@@ -76,11 +75,10 @@ def align_prediction_records(
     embedded_labels: np.ndarray,
     official_labels: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Match streamed prediction records to the official test split.
+    """把流式预测记录对齐到官方测试集划分。
 
-    The Pancreas pickle contains more than the test split. The official notebook
-    keeps the trailing records with the same length as the test labels, so the
-    reproduction follows that behavior explicitly.
+    Pancreas 的 pickle 文件不只包含测试集。官方 notebook 会截取末尾与测试标签
+    等长的记录，因此这里显式复现这个行为。
     """
 
     if scores.shape[0] != embedded_labels.shape[0]:
@@ -88,7 +86,7 @@ def align_prediction_records(
     if embedded_labels.shape[0] < official_labels.shape[0]:
         raise ValueError("Prediction records are shorter than the official test labels")
     test_size = official_labels.shape[0]
-    # The official notebook slices from the end before comparing labels.
+    # 按官方 notebook 的做法，从末尾截取再比较标签。
     aligned_scores = scores[-test_size:]
     aligned_labels = embedded_labels[-test_size:]
     if not np.array_equal(aligned_labels, official_labels):
@@ -103,7 +101,7 @@ def reproduce_dataset(
     output_dir: Path,
     dataset_name: str,
 ) -> dict:
-    """Run the full metric and visualization pipeline for one dataset."""
+    """对单个数据集运行完整指标计算和可视化流程。"""
 
     scores, embedded_labels = load_pickle_records(prediction_path)
     official_labels = np.load(label_path)
@@ -118,14 +116,14 @@ def reproduce_dataset(
     if predictions.max(initial=0) >= len(class_names):
         raise ValueError(f"{dataset_name}: prediction class index is out of range")
 
-    # Store machine-readable metrics for the report and regression checks.
+    # 保存机器可读的指标，便于报告引用和回归检查。
     metrics = compute_metrics(official_labels, predictions, class_names)
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / "metrics.json").write_text(
         json.dumps(metrics, indent=2, ensure_ascii=False), encoding="utf-8"
     )
 
-    # Store the sklearn text report because it is easy to paste into a paper.
+    # 保存 sklearn 文本报告，方便直接整理进论文复现报告。
     report = classification_report(
         official_labels,
         predictions,
@@ -138,7 +136,7 @@ def reproduce_dataset(
         {"true": class_names[official_labels], "predicted": class_names[predictions]}
     ).to_csv(output_dir / "predictions.csv", index=False)
 
-    # Confusion matrices are the main visual evidence for annotation quality.
+    # 混淆矩阵是展示细胞类型注释质量的主要可视化证据。
     matrix = confusion_matrix(
         official_labels, predictions, labels=np.arange(len(class_names))
     )

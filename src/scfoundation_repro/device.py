@@ -1,10 +1,10 @@
-"""Device selection helper for CPU/CUDA-compatible reproduction scripts."""
+"""复现脚本中用于选择 CPU/CUDA 设备的小工具。"""
 
 from __future__ import annotations
 
 
 def resolve_device(requested: str, cuda_available: bool) -> str:
-    """Resolve an explicit or automatic device request."""
+    """解析用户显式指定或自动选择的运行设备。"""
 
     normalized = requested.lower()
     if normalized == "auto":

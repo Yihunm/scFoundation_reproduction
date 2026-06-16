@@ -1,0 +1,4 @@
+# -*- coding: utf-8 -*-
+# 安装本项目本地包，并同时安装测试依赖和模型推理依赖。
+# PyCharm 使用该文件安装后，就能识别 src/scfoundation_repro 这个本地包。
+-e .[test,model]

@@ -1,4 +1,4 @@
-"""Tests for summarizing official and synthetic raw datasets."""
+"""测试官方和合成原始数据集的摘要逻辑。"""
 
 from pathlib import Path
 
@@ -10,7 +10,7 @@ from scfoundation_repro.raw_data import summarize_h5ad, summarize_npy_dataset
 
 
 def test_summarize_h5ad_reports_shape_labels_and_gene_overlap(tmp_path: Path):
-    """AnnData summaries should include shape, labels, and gene overlap."""
+    """AnnData 摘要应包含形状、标签和基因重叠信息。"""
 
     path = tmp_path / "tiny.h5ad"
     ad.AnnData(
@@ -28,7 +28,7 @@ def test_summarize_h5ad_reports_shape_labels_and_gene_overlap(tmp_path: Path):
 
 
 def test_summarize_npy_dataset_reports_partitions(tmp_path: Path):
-    """Official NumPy split directories should report all partitions."""
+    """官方 NumPy 划分目录应报告所有数据划分。"""
 
     np.save(tmp_path / "data-train-count.npy", np.ones((4, 3)))
     np.save(tmp_path / "data-valid-count.npy", np.ones((2, 3)))

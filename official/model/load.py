@@ -1,9 +1,8 @@
 # Copyright 2023 BioMap (Beijing) Intelligence Technology Limited
-"""Official scFoundation model-loading utilities, patched for CPU/CUDA use.
+"""scFoundation 官方模型加载工具，已补充 CPU/CUDA 兼容。
 
-The original file reconstructs the model architecture from the checkpoint and
-loads the pretrained weights. This reproduction keeps that logic but routes the
-model to the requested device instead of always calling CUDA.
+原文件会根据 checkpoint 重建模型结构并加载预训练权重。本复现保留该逻辑，
+但把模型放到用户指定的设备上，而不是固定使用 CUDA。
 """
 
 import torch
@@ -25,7 +24,7 @@ def seed_all(seed, cuda_deterministic=False):
     if torch.cuda.is_available():
         torch.cuda.manual_seed(seed)
         torch.cuda.manual_seed_all(seed)
-    if cuda_deterministic: # slower, more reproducible
+    if cuda_deterministic: # 更慢，但复现性更好
         torch.backends.cudnn.deterministic = True
         torch.backends.cudnn.benchmark = False
     else:
@@ -33,7 +32,7 @@ def seed_all(seed, cuda_deterministic=False):
         torch.backends.cudnn.benchmark = True
 
 def gatherDatanopad(data, labels, pad_token_id):
-    """Gather nonzero tokens without adding extra fake padding columns."""
+    """收集非零 token，不额外添加伪 padding 列。"""
 
     max_num = labels.sum(1)
     none_labels = ~labels
@@ -53,13 +52,13 @@ def gatherDatanopad(data, labels, pad_token_id):
     return new_data, padding_labels
 
 def gatherData(data, labels, pad_token_id):
-    """Select expressed genes and pad each cell to a shared sequence length."""
+    """选择有表达的基因，并把每个细胞补齐到同一序列长度。"""
 
     value_nums = labels.sum(1)
     max_num = max(value_nums)
 
 
-    # Add fake pad columns so top-k selection can return equal-length rows.
+    # 添加伪 padding 列，使 top-k 选择后每一行长度一致。
     fake_data = torch.full((data.shape[0], max_num), pad_token_id,
                            device=data.device)
     data = torch.hstack([data, fake_data])
@@ -75,7 +74,7 @@ def gatherData(data, labels, pad_token_id):
 
     labels = torch.hstack([labels, fake_label])
 
-    # topk keeps original gene order while prioritizing selected labels.
+    # topk 在优先选择目标标签的同时保留原始基因顺序。
     fake_label_gene_idx = labels.topk(max_num).indices
 
     new_data = torch.gather(data, 1, fake_label_gene_idx)
@@ -86,7 +85,7 @@ def gatherData(data, labels, pad_token_id):
 
 
 def convertconfig(ckpt, device):
-    """Convert the MMF-style checkpoint block into local model config."""
+    """把 MMF 风格的 checkpoint 块转换为本地模型配置。"""
 
     newconfig = {}
     newconfig['config']={}
@@ -104,7 +103,7 @@ def convertconfig(ckpt, device):
     import collections
     d = collections.OrderedDict()
     for key, val in ckpt['state_dict'].items():
-        # Remove the "model." prefix used in the saved checkpoint keys.
+        # 去掉保存权重时使用的 "model." 前缀。
         d[str(key).split('model.')[1]]=val
         
     newconfig['config']['model_type']=model_type
@@ -114,7 +113,7 @@ def convertconfig(ckpt, device):
     return newconfig
 
 def load_model(best_ckpt_path, device):
-    """Load a non-MMF checkpoint and place the model on the requested device."""
+    """加载非 MMF checkpoint，并把模型放到指定设备。"""
 
     model_data = torch.load(best_ckpt_path,map_location=device)
     if not model_data.__contains__('config'):
@@ -136,19 +135,18 @@ def load_model(best_ckpt_path, device):
     model = select_model(config)
     model_state_dict = model_data['model_state_dict']    
     model.load_state_dict(model_state_dict)
-    # Reproduction patch: use .to(device), not a CUDA-only call.
+    # 复现补丁：使用 .to(device)，避免固定调用 CUDA。
     return model.to(device),config
 
 def load_model_frommmf(best_ckpt_path, key='gene', device=None):
-    """Load one of the official MMF checkpoint branches: gene, cell, or rde."""
+    """加载官方 MMF checkpoint 中的 gene、cell 或 rde 分支。"""
 
     if device is None:
-        # Preserve CUDA behavior when available, otherwise fall back to CPU.
+        # 有 CUDA 时保留原始行为，否则自动回落到 CPU。
         device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     else:
         device = torch.device(device)
-    # weights_only=False is required because the official checkpoint stores
-    # nested config dictionaries in addition to tensors.
+    # 官方 checkpoint 除了张量外还保存了嵌套配置字典，因此不能只加载权重。
     model_data = torch.load(
         best_ckpt_path, map_location=device, weights_only=False
     )
@@ -173,19 +171,19 @@ def load_model_frommmf(best_ckpt_path, key='gene', device=None):
     model = select_model(config)
     model_state_dict = model_data['model_state_dict']    
     model.load_state_dict(model_state_dict)
-    # Reproduction patch: support CPU-only machines used for coursework.
+    # 复现补丁：支持课程作业常见的纯 CPU 机器。
     return model.to(device),config
 
 def main_gene_selection(X_df, gene_list):
     """
-    Describe:
-        rebuild the input adata to select target genes encode protein 
-    Parameters:
-        adata->`~anndata.AnnData` object: adata with var index_name by gene symbol
-        gene_list->list: wanted target gene 
-    Returns:
-        adata_new->`~anndata.AnnData` object
-        to_fill_columns->list: zero padding gene
+    功能：
+        按目标基因列表重建输入表达矩阵。
+    参数：
+        X_df：行是细胞、列是基因的表达矩阵。
+        gene_list：官方要求的目标基因列表。
+    返回：
+        X_df：按官方基因顺序重排后的表达矩阵。
+        to_fill_columns：原数据缺失、因此用 0 填充的基因列表。
     """
     to_fill_columns = list(set(gene_list) - set(X_df.columns))
     padding_df = pd.DataFrame(np.zeros((X_df.shape[0], len(to_fill_columns))), 
@@ -209,13 +207,13 @@ def save_AUCs(AUCs, filename):
         f.write('\t'.join(map(str, AUCs)) + '\n')
 
 def getEncoerDecoderData(data, data_raw, config):
-    """Build encoder/decoder tensors for gene-level scFoundation outputs."""
+    """为 gene-level 输出构造 encoder/decoder 输入张量。"""
 
     decoder_data = data.clone().detach()
     decoder_data_padding = torch.full_like(data, False, dtype=torch.bool).to(data.device)
 
     encoder_data_labels = data_raw > 0
-    # Encoder only receives expressed genes; decoder keeps the full gene axis.
+    # encoder 只接收有表达的基因；decoder 保留完整基因轴。
     encoder_data, encoder_data_padding = gatherData(decoder_data, encoder_data_labels,
                                                     config['pad_token_id'])
     new_data_raw = data_raw

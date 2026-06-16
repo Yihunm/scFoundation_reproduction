@@ -1,8 +1,7 @@
-"""Verify that the official pretrained checkpoint can run on a real cell.
+"""验证官方预训练权重可以在真实细胞上运行。
 
-This is intentionally smaller than the full embedding pipeline: it loads the
-cell encoder on CPU, selects one real Pancreas cell, and confirms that a 3072-D
-cell embedding is produced.
+这个脚本刻意比完整 embedding 流程更小：它在 CPU 上加载 cell encoder，选择一个
+真实 Pancreas 细胞，并确认能生成 3072 维细胞嵌入。
 """
 
 from __future__ import annotations
@@ -25,7 +24,7 @@ from load import gatherData, load_model_frommmf  # noqa: E402
 
 
 def main() -> None:
-    """Load the official checkpoint and run one CPU forward pass."""
+    """加载官方 checkpoint，并执行一次 CPU 前向传播。"""
 
     checkpoint = ROOT / "weights" / "models.ckpt"
     test_files = sorted(
@@ -37,14 +36,14 @@ def main() -> None:
         raise FileNotFoundError("Pancreas test counts were not found")
     counts = np.load(test_files[0], mmap_mode="r")
     sample_limit = min(100, counts.shape[0])
-    # Pick a relatively sparse real cell so CPU inference stays lightweight.
+    # 选择一个相对稀疏的真实细胞，让 CPU 推理保持轻量。
     cell_index = int(
         np.count_nonzero(counts[:sample_limit], axis=1).argmin()
     )
     prepared = prepare_single_cell(counts[cell_index])
 
     started = time.time()
-    # The patched official loader accepts device="cpu" as well as CUDA.
+    # 修改后的官方加载器同时支持 device="cpu" 和 CUDA。
     model, config = load_model_frommmf(
         str(checkpoint), key="cell", device="cpu"
     )
@@ -54,7 +53,7 @@ def main() -> None:
     with torch.no_grad():
         values = torch.from_numpy(prepared).unsqueeze(0)
         value_labels = values > 0
-        # scFoundation encodes only nonzero values plus the two resolution tokens.
+        # scFoundation 只编码非零表达值和两个读深 token。
         encoded_values, padding = gatherData(
             values, value_labels, config["pad_token_id"]
         )
@@ -66,11 +65,11 @@ def main() -> None:
             torch.unsqueeze(encoded_values, 2).float(), output_weight=0
         )
         tokens += model.pos_emb(position_ids)
-        # The encoder returns gene/context embeddings for all selected tokens.
+        # 编码器为所有被选中的 token 返回上下文嵌入。
         gene_embedding = model.encoder(tokens, padding)
         pooled = torch.cat(
             [
-                # Match the official "pool_type=all" cell embedding construction.
+                # 对齐官方 pool_type=all 的细胞嵌入拼接方式。
                 gene_embedding[:, -1, :],
                 gene_embedding[:, -2, :],
                 torch.max(gene_embedding[:, :-2, :], dim=1).values,

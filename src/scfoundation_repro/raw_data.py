@@ -1,8 +1,8 @@
-"""Inspect official raw annotation datasets.
+"""检查官方原始注释数据集。
 
-The Figshare annotation data are released as NumPy count matrices rather than a
-single AnnData file. This module summarizes both formats so the report can state
-cell counts, gene dimensions, labels, and train/valid/test splits.
+Figshare 上的注释数据主要以 NumPy count 矩阵发布，而不是单个 AnnData 文件。
+这个模块同时支持两种格式，方便报告中说明细胞数、基因维度、标签和
+训练/验证/测试划分。
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ LABEL_CANDIDATES = (
 
 
 def _find_label_column(columns: list[str]) -> str | None:
-    """Find a likely cell-type label column across common AnnData conventions."""
+    """在常见 AnnData 命名中寻找可能的细胞类型标签列。"""
 
     lower_to_original = {column.lower(): column for column in columns}
     for candidate in LABEL_CANDIDATES:
@@ -39,14 +39,14 @@ def _find_label_column(columns: list[str]) -> str | None:
 
 
 def summarize_h5ad(path: Path, expected_genes: set[str] | None = None) -> dict:
-    """Summarize one AnnData file without loading the full matrix into memory."""
+    """在不完整读入表达矩阵的情况下汇总 AnnData 文件。"""
 
     data = ad.read_h5ad(path, backed="r")
     try:
         label_column = _find_label_column(list(data.obs.columns))
         label_counts = {}
         if label_column:
-            # Labels are converted to strings so JSON output is stable.
+            # 标签统一转为字符串，保证 JSON 输出稳定。
             counts = Counter(str(value) for value in data.obs[label_column].tolist())
             label_counts = dict(counts.most_common())
         genes = {str(name) for name in data.var_names}
@@ -66,7 +66,7 @@ def summarize_h5ad(path: Path, expected_genes: set[str] | None = None) -> dict:
 
 
 def _find_partition_file(directory: Path, split: str, kind: str) -> Path:
-    """Locate a count or label file for a named train/valid/test split."""
+    """定位某个 train/valid/test 划分对应的 count 或 label 文件。"""
 
     normalized_split = split.lower()
     candidates = []
@@ -82,14 +82,14 @@ def _find_partition_file(directory: Path, split: str, kind: str) -> Path:
 
 
 def summarize_npy_dataset(directory: Path) -> dict:
-    """Summarize an official NumPy dataset directory split by partition."""
+    """汇总一个按划分存放的官方 NumPy 数据集目录。"""
 
     partitions = {}
     n_genes = None
     for split in ("train", "valid", "test"):
         count_path = _find_partition_file(directory, split, "count")
         label_path = _find_partition_file(directory, split, "label")
-        # Memory-map the arrays because PBMC train counts are large.
+        # PBMC 训练集较大，使用内存映射避免一次性载入。
         counts = np.load(count_path, mmap_mode="r")
         labels = np.load(label_path, mmap_mode="r")
         if counts.ndim != 2 or labels.ndim != 1:
@@ -99,7 +99,7 @@ def summarize_npy_dataset(directory: Path) -> dict:
         if n_genes is None:
             n_genes = int(counts.shape[1])
         elif counts.shape[1] != n_genes:
-            # All splits must share the same aligned 19,264-gene feature space.
+            # 所有划分必须共享同一个 19,264 基因特征空间。
             raise ValueError(f"Gene dimensions differ between splits in {directory}")
         partitions[split] = {
             "n_cells": int(counts.shape[0]),
@@ -114,7 +114,7 @@ def summarize_npy_dataset(directory: Path) -> dict:
     ]
     if len(class_files) != 1:
         raise ValueError(f"Expected one class-name file in {directory}")
-    # Class names map integer labels back to biological cell-type names.
+    # 类别名用于把整数标签映射回具体的生物学细胞类型。
     class_names = np.load(class_files[0], allow_pickle=True)
     return {
         "path": str(directory),

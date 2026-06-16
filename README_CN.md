@@ -18,8 +18,13 @@
 ```powershell
 cd D:\pycharm\scfoundation_reproduction
 .\.venv\Scripts\Activate.ps1
-python -m pip install -e ".[test,model]"
+python -m pip install -r requirements.txt
 ```
+
+如果 PyCharm 提示 `未解析的引用 'scfoundation_repro'`，请确认当前项目解释器选择的是
+`D:\pycharm\scfoundation_reproduction\.venv\Scripts\python.exe`，并运行上面的
+`requirements.txt` 安装命令。该文件会以 editable 方式安装本地 `src/scfoundation_repro`
+包，同时安装测试和模型推理依赖。
 
 ## 下载和复现
 
