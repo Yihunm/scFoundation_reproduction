@@ -7,12 +7,13 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
-from scfoundation_repro.raw_data import summarize_h5ad, summarize_npy_dataset
-
-
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from scfoundation_repro.raw_data import summarize_h5ad, summarize_npy_dataset
 
 
 def main() -> None:

@@ -1,4 +1,22 @@
 # -*- coding: utf-8 -*-
-# 安装本项目本地包，并同时安装测试依赖和模型推理依赖。
-# PyCharm 使用该文件安装后，就能识别 src/scfoundation_repro 这个本地包。
--e .[test,model]
+# 先以 editable 方式安装本地包，使 PyCharm 和命令行都能识别 scfoundation_repro。
+-e .
+
+# 复现指标和可视化所需依赖
+anndata>=0.10,<0.13
+h5py>=3.10
+matplotlib>=3.8
+numpy>=1.26,<3
+pandas>=2.1,<3
+scikit-learn>=1.4
+seaborn>=0.13
+
+# 官方模型推理所需依赖
+einops>=0.7
+local-attention>=1.9
+scanpy>=1.10
+torch>=2.2
+tqdm>=4.66
+
+# 测试依赖
+pytest>=8

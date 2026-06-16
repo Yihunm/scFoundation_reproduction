@@ -14,13 +14,13 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from scfoundation_repro.model_smoke import prepare_single_cell
-
-
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "official" / "model"))
 
-from load import gatherData, load_model_frommmf  # noqa: E402
+from scfoundation_repro.model_smoke import prepare_single_cell
+from official.model.load import gatherData, load_model_frommmf  # noqa: E402
 
 
 def main() -> None:

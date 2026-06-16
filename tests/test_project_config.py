@@ -8,4 +8,7 @@ def test_requirements_installs_local_package_with_all_extras():
 
     root = Path(__file__).resolve().parents[1]
     requirements = (root / "requirements.txt").read_text(encoding="utf-8")
-    assert "-e .[test,model]" in requirements
+    assert "-e ." in requirements
+    assert "numpy>=1.26,<3" in requirements
+    assert "torch>=2.2" in requirements
+    assert "pytest>=8" in requirements
