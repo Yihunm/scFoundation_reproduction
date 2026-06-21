@@ -8,6 +8,7 @@ data/raw/*
 data/official_annotation/*
 weights/*
 results/*
+custom_dataset_work/*
 !data/raw/.gitkeep
 !data/official_annotation/.gitkeep
 !weights/.gitkeep
