@@ -24,27 +24,28 @@ def main() -> None:
     parser.add_argument("--skip-raw", action="store_true")
     args = parser.parse_args()
 
-    # 官方仓库已经把注释预测结果打包成 ZIP。
+    # 把official" / "annotation" / "annotation_data.zip这个官方仓库里的注释实验结果解压到当前目录下的data/official_annotation
     annotation_zip = ROOT / "official" / "annotation" / "annotation_data.zip"
     annotation_dir = ROOT / "data" / "official_annotation"
     safe_extract_zip(annotation_zip, annotation_dir)
-    print(f"Extracted official annotation artifacts to {annotation_dir}")
+    print(f"提取官方标注工件至 {annotation_dir}")
 
+    """下载 Figshare 上的细胞类型注释原始数据"""
     if not args.skip_raw:
         # 原始数据来自 Figshare，下载后按文件大小和 MD5 校验。
         raw_root = ROOT / "data" / "raw"
         archive = download(Asset.cell_type_rawdata(), raw_root)
         safe_extract_zip(archive, raw_root / "cell_type_rawdata")
-        print(f"Downloaded and extracted {archive.name}")
+        print(f"下载并解压 {archive.name}")
 
     model = Asset.model_checkpoint()
     model_target = ROOT / "weights" / model.filename
     if not model_target.exists():
         # SharePoint 没有稳定的 urllib 匿名直链，因此给出人工保存路径。
         print(
-            "Model checkpoint requires the author's SharePoint download page:\n"
+            "需要从作者的SharePoint下载页面下载模型权重:\n"
             f"  {model.url}\n"
-            f"Save the {model.expected_size}-byte file as:\n  {model_target}"
+            f"保存 {model.expected_size}-字节文件到:\n  {model_target}"
         )
 
 

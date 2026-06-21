@@ -16,13 +16,23 @@ from pathlib import Path
 
 @dataclass(frozen=True)
 class Asset:
-    """描述一个可复现下载文件所需的元信息。"""
+    """描述一个可复现下载文件所需的元信息。例如
+        文件名：cell_type_rawdata.zip
+        下载地址：Figshare
+        文件大小
+        MD5 校验值
+    """
 
     filename: str
     url: str
     expected_size: int
     md5: str | None = None
 
+    """因为 SharePoint 不适合直接脚本下载，所以代码只提示保存路径，而这个函数用来返回官方模型权重的信息，返回值如：
+        文件名：models.ckpt
+        来源：作者 SharePoint
+        预期大小：1432587886 bytes
+    """
     @classmethod
     def cell_type_rawdata(cls) -> "Asset":
         return cls(
@@ -54,18 +64,30 @@ def md5sum(path: Path, chunk_size: int = 1024 * 1024) -> str:
     return digest.hexdigest()
 
 
+"""
+    验证：
+    文件大小是否等于 expected_size
+    MD5 是否等于预设值
+"""
 def verify_asset(path: Path, asset: Asset) -> None:
     """在文件不完整或校验失败时立即报错。"""
 
     if path.stat().st_size != asset.expected_size:
         raise ValueError(
-            f"{path.name} has {path.stat().st_size} bytes; "
-            f"expected {asset.expected_size}"
+            f"{path.name} 有 {path.stat().st_size} 字节; "
+            f"预期 {asset.expected_size}"
         )
     if asset.md5 and md5sum(path) != asset.md5:
-        raise ValueError(f"{path.name} failed MD5 verification")
+        raise ValueError(f"{path.name} 未通过md5验证")
 
 
+"""这是是真正的下载流程：
+    创建目标目录
+    → 如果文件已存在，先校验
+    → 如果不存在，下载到 .part 临时文件
+    → 下载完成后改名为正式文件
+    → 再校验大小和 MD5
+"""
 def download(asset: Asset, destination: Path) -> Path:
     """下载一个资源，并在通过校验后才认为它可用。"""
 
