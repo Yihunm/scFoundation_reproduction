@@ -34,6 +34,18 @@ def main() -> None:
     )
     parser.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
     parser.add_argument("--batch-size", type=int, default=4)
+    parser.add_argument(
+        "--max-train",
+        type=int,
+        default=None,
+        help="仅提取前 N 个训练细胞，便于 CPU 上先跑通真实数据微调流程。",
+    )
+    parser.add_argument(
+        "--max-test",
+        type=int,
+        default=None,
+        help="仅提取前 N 个测试细胞，便于 CPU 上先跑通真实数据微调流程。",
+    )
     args = parser.parse_args()
 
     summary = extract_and_save_embeddings(
@@ -43,6 +55,8 @@ def main() -> None:
         project_root=ROOT,
         device=args.device,
         batch_size=args.batch_size,
+        max_train=args.max_train,
+        max_test=args.max_test,
     )
     print(json.dumps(summary, indent=2))
 

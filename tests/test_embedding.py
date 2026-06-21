@@ -3,7 +3,11 @@
 import numpy as np
 import torch
 
-from scfoundation_repro.embedding import pool_cell_embeddings, prepare_batch_cells
+from scfoundation_repro.embedding import (
+    load_limited_dataset_arrays,
+    pool_cell_embeddings,
+    prepare_batch_cells,
+)
 
 
 def test_prepare_batch_cells_normalizes_each_cell_and_appends_tokens():
@@ -51,3 +55,23 @@ def test_pool_cell_embeddings_concatenates_two_tokens_max_and_mean():
         pooled.numpy(),
         [[30.0, 40.0, 10.0, 20.0, 3.0, 2.0, 2.0, 1.5]],
     )
+
+
+def test_load_limited_dataset_arrays_keeps_train_and_test_labels_aligned(tmp_path):
+    """抽样提取 embedding 时，表达矩阵和标签必须使用相同截断范围。"""
+
+    path = tmp_path / "dataset.npz"
+    np.savez(
+        path,
+        X_train=np.arange(20).reshape(5, 4),
+        y_train=np.arange(5),
+        X_test=np.arange(12).reshape(3, 4),
+        y_test=np.arange(3),
+    )
+
+    arrays = load_limited_dataset_arrays(path, max_train=2, max_test=1)
+
+    assert arrays["X_train"].shape == (2, 4)
+    assert arrays["X_test"].shape == (1, 4)
+    np.testing.assert_array_equal(arrays["y_train"], [0, 1])
+    np.testing.assert_array_equal(arrays["y_test"], [0])

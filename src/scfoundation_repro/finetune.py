@@ -148,14 +148,18 @@ def train_and_save_classifier(
     dataset = np.load(dataset_path, allow_pickle=True)
     x_train = np.load(embedding_dir / "train_embeddings.npy")
     x_test = np.load(embedding_dir / "test_embeddings.npy")
-    classifier = train_lightweight_classifier(x_train, dataset["y_train"], kind=kind)
+    y_train_path = embedding_dir / "y_train.npy"
+    y_test_path = embedding_dir / "y_test.npy"
+    y_train = np.load(y_train_path) if y_train_path.exists() else dataset["y_train"]
+    y_test = np.load(y_test_path) if y_test_path.exists() else dataset["y_test"]
+    classifier = train_lightweight_classifier(x_train, y_train, kind=kind)
     model_name = (
         "logistic_classifier.joblib" if kind == "logistic" else "mlp_classifier.joblib"
     )
     return save_classifier_outputs(
         classifier=classifier,
         x_test=x_test,
-        y_test=dataset["y_test"],
+        y_test=y_test,
         class_names=dataset["class_names"],
         model_path=model_dir / model_name,
         result_dir=result_root / kind,

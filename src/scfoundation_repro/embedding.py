@@ -102,6 +102,36 @@ def extract_embeddings_from_counts(
     return np.vstack(embeddings)
 
 
+def load_limited_dataset_arrays(
+    dataset_path: Path,
+    max_train: int | None = None,
+    max_test: int | None = None,
+) -> dict[str, np.ndarray]:
+    """读取自定义数据集，并可按相同范围截断表达矩阵和标签。"""
+
+    dataset = np.load(dataset_path, allow_pickle=True)
+    x_train = dataset["X_train"]
+    y_train = dataset["y_train"]
+    x_test = dataset["X_test"]
+    y_test = dataset["y_test"]
+    if max_train is not None:
+        if max_train <= 0:
+            raise ValueError("max_train must be positive")
+        x_train = x_train[:max_train]
+        y_train = y_train[:max_train]
+    if max_test is not None:
+        if max_test <= 0:
+            raise ValueError("max_test must be positive")
+        x_test = x_test[:max_test]
+        y_test = y_test[:max_test]
+    return {
+        "X_train": x_train,
+        "y_train": y_train,
+        "X_test": x_test,
+        "y_test": y_test,
+    }
+
+
 def extract_and_save_embeddings(
     dataset_path: Path,
     output_dir: Path,
@@ -109,10 +139,14 @@ def extract_and_save_embeddings(
     project_root: Path,
     device: str = "auto",
     batch_size: int = 4,
+    max_train: int | None = None,
+    max_test: int | None = None,
 ) -> dict[str, object]:
     """读取自定义 npz，分别提取训练集和测试集 embedding 并保存为 .npy。"""
 
-    dataset = np.load(dataset_path, allow_pickle=True)
+    dataset = load_limited_dataset_arrays(
+        dataset_path, max_train=max_train, max_test=max_test
+    )
     output_dir.mkdir(parents=True, exist_ok=True)
     train_embeddings = extract_embeddings_from_counts(
         dataset["X_train"],
@@ -130,8 +164,12 @@ def extract_and_save_embeddings(
     )
     np.save(output_dir / "train_embeddings.npy", train_embeddings)
     np.save(output_dir / "test_embeddings.npy", test_embeddings)
+    np.save(output_dir / "y_train.npy", dataset["y_train"])
+    np.save(output_dir / "y_test.npy", dataset["y_test"])
     return {
         "train_shape": list(train_embeddings.shape),
         "test_shape": list(test_embeddings.shape),
+        "train_labels": int(dataset["y_train"].shape[0]),
+        "test_labels": int(dataset["y_test"].shape[0]),
         "output_dir": str(output_dir),
     }
